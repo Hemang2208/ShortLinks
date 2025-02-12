@@ -19,7 +19,7 @@ export default function Home() {
                 Try Now
               </p>
             </Link>
-            <Link target="_blank" href="https://github.com">
+            <Link target="_blank" href="https://github.com/Hemang2208/ShortLinks">
               <p className="text-white bg-gray-800 font-bold py-2 px-4 rounded-full shadow-lg hover:bg-gray-700 transition duration-300 ease-in-out transform hover:scale-105">
                 GitHub
               </p>
