@@ -1,82 +1,91 @@
-import clientPromise from "@/lib/mongodb";
+import { getDb } from "@/lib/mongodb";
 
 export async function POST(request) {
   try {
     const body = await request.json();
-    const { url, shorturl } = body;
+    let { url, shorturl } = body;
 
-    // Validate required fields
+    // 🔒 Basic sanitization
+    url = url?.trim();
+    shorturl = shorturl?.trim().toLowerCase();
+
+    // ✅ Required fields
     if (!url || !shorturl) {
       return Response.json(
-        {
-          success: false,
-          error: true,
-          message: "Both URL and short URL are required!",
-        },
-        { status: 400 }
+        { success: false, message: "URL and short URL are required" },
+        { status: 400 },
       );
     }
 
-    // Validate URL format
-    if (!/^https?:\/\//.test(url)) {
+    // ✅ URL validation
+    try {
+      const parsed = new URL(url);
+      if (!["http:", "https:"].includes(parsed.protocol)) {
+        throw new Error();
+      }
+    } catch {
+      return Response.json(
+        { success: false, message: "Invalid URL format" },
+        { status: 400 },
+      );
+    }
+
+    // ✅ shorturl validation (IMPORTANT)
+    if (!/^[a-z0-9-_]{3,20}$/.test(shorturl)) {
       return Response.json(
         {
           success: false,
-          error: true,
-          message: "Invalid URL! It must start with 'https://' or 'http://'.",
+          message: "Short URL must be 3-20 chars (a-z, 0-9, -, _ only)",
         },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
-    const client = await clientPromise;
-    const db = client.db("shortlinks");
+    const db = await getDb();
     const collection = db.collection("url");
 
-    // Check if the short URL already exists
-    const existingDoc = await collection.findOne({ shorturl });
-    if (existingDoc) {
-      return Response.json(
-        {
-          success: false,
-          error: true,
-          message: "Short URL already exists! Please choose a different one.",
-        },
-        { status: 409 }
-      );
-    }
+    // ⚡ ATOMIC INSERT (fix race condition)
+    try {
+      const expirationDate = new Date();
+      expirationDate.setDate(expirationDate.getDate() + 10980);
 
-    // Set expiration date (10,980 days from now)
-    const expirationDate = new Date();
-    expirationDate.setDate(expirationDate.getDate() + 10980);
-
-    // Insert into database
-    await collection.insertOne({
-      url,
-      shorturl,
-      createdAt: new Date(),
-      expiresAt: expirationDate,
-      visitCount: 0,
-      lastAccessed: null,
-    });
-
-    return Response.json(
-      {
-        success: true,
-        error: false,
-        message: "URL Generated Successfully!",
+      await collection.insertOne({
+        url,
         shorturl,
+        createdAt: new Date(),
         expiresAt: expirationDate,
         visitCount: 0,
         lastAccessed: null,
-      },
-      { status: 201 }
-    );
+      });
+
+      return Response.json(
+        {
+          success: true,
+          message: "Short URL created",
+          shorturl,
+          expiresAt: expirationDate,
+        },
+        { status: 201 },
+      );
+    } catch (err) {
+      // 🔥 Handle duplicate key error (INDEX REQUIRED)
+      if (err.code === 11000) {
+        return Response.json(
+          {
+            success: false,
+            message: "Short URL already exists",
+          },
+          { status: 409 },
+        );
+      }
+      throw err;
+    }
   } catch (error) {
-    console.error("Error generating short URL:", error);
+    console.error("Generate API error:", error);
+
     return Response.json(
-      { success: false, error: true, message: "Internal Server Error" },
-      { status: 500 }
+      { success: false, message: "Internal Server Error" },
+      { status: 500 },
     );
   }
 }

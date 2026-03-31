@@ -1,20 +1,28 @@
 import { redirect } from "next/navigation";
-import clientPromise from "@/lib/mongodb";
+import { getDb } from "@/lib/mongodb";
+
+export const runtime = "nodejs"; // change to 'edge' after Redis integration
 
 export default async function Page({ params }) {
-  const shorturl = (await params).shorturl;
+  const shorturl = params.shorturl;
 
-  const client = await clientPromise;
-  const db = client.db("shortlinks");
-  const collection = db.collection("url");
+  try {
+    const db = await getDb();
+    const collection = db.collection("url");
 
-  const doc = await collection.findOne({ shorturl: shorturl });
-  console.log(doc);
-  if (doc) {
-    redirect(doc.url);
-  } else {
-    redirect(`${process.env.NEXT_PUBLIC_HOST}`);
+    // ⚡ Fast lookup (ensure index exists on shorturl)
+    const doc = await collection.findOne(
+      { shorturl },
+      { projection: { url: 1 } }, // only fetch required field
+    );
+
+    if (doc?.url) {
+      redirect(doc.url);
+    } else {
+      redirect(process.env.NEXT_PUBLIC_HOST);
+    }
+  } catch (error) {
+    console.error("Redirect error:", error);
+    redirect(process.env.NEXT_PUBLIC_HOST);
   }
-
-  return <div>My Post: {url}</div>;
 }
